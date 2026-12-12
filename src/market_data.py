@@ -106,6 +106,36 @@ def _codes_from(df) -> list[str]:
     return codes
 
 
+def get_market_snapshot() -> pd.DataFrame:
+    """全市场 A 股快照（单次请求）。板块成分股拉不到时用它降级为全市场候选。"""
+    try:
+        df = _retry(lambda: _ak().stock_zh_a_spot_em(), label="全市场快照")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[market_data] 全市场快照拉取失败：{exc}")
+        return pd.DataFrame(columns=QUOTE_COLUMNS)
+
+    rows = []
+    for _, row in df.iterrows():
+        code = str(row.get("代码") or "").strip()
+        if not code:
+            continue
+        rows.append(
+            {
+                "symbol": code,
+                "name": str(row.get("名称") or ""),
+                "price": _f(row.get("最新价")),
+                "pct_change": _f(row.get("涨跌幅")),
+                "volume": _f(row.get("成交量")),
+                "turnover": _f(row.get("成交额")),
+                "open": _f(row.get("今开")),
+                "high": _f(row.get("最高")),
+                "low": _f(row.get("最低")),
+                "prev_close": _f(row.get("昨收")),
+            }
+        )
+    return pd.DataFrame(rows, columns=QUOTE_COLUMNS)
+
+
 def get_realtime_quotes(symbols: list[str]) -> pd.DataFrame:
     """只对给定 symbols 拉实时行情（禁止全市场逐股轮询）。"""
     symbols = [str(s).strip() for s in (symbols or []) if str(s).strip()]

@@ -68,19 +68,33 @@ def main() -> None:
     print(f"[postmarket] 候选全集 {len(universe)} 只（板块 {len(seen)} 个）")
 
     if not universe:
-        print("[postmarket] 候选全集为空，终止（不推送空卡片）")
-        raise RuntimeError("候选全集为空：板块成分股拉取全部失败")
+        print("[postmarket] WARN 板块成分股全部失败，降级为全市场候选")
+        snapshot = market_data.get_market_snapshot()
+        if snapshot is not None and not snapshot.empty:
+            universe = snapshot["symbol"].tolist()
+        print(f"[postmarket] 降级后候选全集 {len(universe)} 只")
+
+    if not universe:
+        print("[postmarket] 候选全集仍为空，终止（不推送空卡片）")
+        raise RuntimeError("候选全集为空：板块成分股与全市场快照均拉取失败")
 
     # 4. 生成 industry_map.csv
     industry_map_file = _write_industry_map(universe, hot_themes)
 
-    # 5. 调 alphasift（把 st_status 映射为 exclude_st）
+    # 5. 调 alphasift（把 st_status 映射为 exclude_st）；不可用时降级内置因子打分
     override = {}
     if (filters.get("hard_exclude") or {}).get("st_status"):
         override["exclude_st"] = True
     output_json = os.path.join(DATA_DIR, "alphasift_output.json")
-    candidates = alphasift_runner.run_alphasift(industry_map_file, output_json, override)
-    print(f"[postmarket] alphasift 返回 {len(candidates)} 只")
+    try:
+        candidates = alphasift_runner.run_alphasift(industry_map_file, output_json, override)
+        print(f"[postmarket] alphasift 返回 {len(candidates)} 只")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[postmarket] WARN alphasift 不可用：{exc}")
+        print("[postmarket] 降级内置因子打分（纯规则，保证股票池链路可用）")
+        quotes = market_data.get_realtime_quotes(universe)
+        candidates = alphasift_runner.fallback_screen(quotes)
+        print(f"[postmarket] 内置打分产出 {len(candidates)} 只")
 
     # 6. 风险过滤
     candidates = _attach_info(candidates)
@@ -159,14 +173,18 @@ def _write_industry_map(universe: list[str], hot_themes: list[dict]) -> str:
     return path
 
 
-def _attach_info(candidates: list[dict]) -> list[dict]:
-    """把 market_data 的财务/上市/流动性快照挂到每个候选上，供 risk_filter 使用。"""
+def _attach_info(candidates: list[dict], max_enrich: int = 60) -> list[dict]:
+    """补充财务/上市/流动性快照，供 risk_filter 使用。
+
+    财务接口是逐股请求，只对前 max_enrich 只补充（按 score 已降序），
+    避免几百只候选把 Actions 跑成串行请求地狱。
+    """
     out = []
-    for cand in candidates:
+    for idx, cand in enumerate(candidates):
         info = dict(cand.get("info") or {})
         symbol = str(cand.get("symbol") or "")
 
-        if not info:
+        if not info and idx < max_enrich:
             snap = market_data.get_financial_snapshot(symbol)
             info.update(snap)
             listed = market_data.get_listing_date(symbol)
@@ -178,6 +196,7 @@ def _attach_info(candidates: list[dict]) -> list[dict]:
         cand = dict(cand)
         cand["info"] = info
         out.append(cand)
+    print(f"[postmarket] 补充财务快照 {min(len(candidates), max_enrich)} 只")
     return out
 
 

@@ -141,3 +141,74 @@ def _normalize(raw: Any) -> list[dict]:
         )
     print(f"[alphasift_runner] 归一化候选 {len(out)} 只")
     return out
+
+
+def fallback_screen(quotes, top_n: int = 400) -> list[dict]:
+    """alphasift CLI/API 都不可用时的内置因子打分（纯规则，不依赖上游）。
+
+    用途：保证股票池链路不因上游参数变更而整体失败。
+    因子：成交额(0.4) + 涨幅(0.3) + 换手代理(0.3)，先按流动性截断再打分。
+    """
+    if quotes is None or getattr(quotes, "empty", True):
+        print("[alphasift_runner] fallback_screen: 行情为空，返回空候选")
+        return []
+
+    rows = []
+    for _, row in quotes.iterrows():
+        name = str(row.get("name") or "")
+        if "ST" in name.upper() or "退" in name:
+            continue
+        turnover = row.get("turnover")
+        price = row.get("price")
+        try:
+            turnover = float(turnover or 0)
+            price = float(price or 0)
+        except (TypeError, ValueError):
+            continue
+        if price <= 0:
+            continue
+        rows.append((turnover, row))
+
+    rows.sort(key=lambda x: x[0], reverse=True)
+    liquid = rows[:top_n]
+    if not liquid:
+        return []
+
+    max_turnover = max(r[0] for r in liquid) or 1.0
+    max_abs_pct = max(abs(float(r[1].get("pct_change") or 0)) for r in liquid) or 1.0
+
+    out: list[dict] = []
+    for turnover, row in liquid:
+        pct = float(row.get("pct_change") or 0)
+        liquidity_score = turnover / max_turnover
+        momentum_score = max(0.0, pct) / max_abs_pct
+        activity_score = min(1.0, turnover / 5.0e8)
+        score = round(
+            (liquidity_score * 0.4 + momentum_score * 0.3 + activity_score * 0.3) * 100, 2
+        )
+        if score <= 0:
+            continue
+        out.append(
+            {
+                "symbol": str(row.get("symbol") or ""),
+                "name": str(row.get("name") or ""),
+                "score": score,
+                "factors": {
+                    "liquidity": round(liquidity_score, 3),
+                    "momentum": round(momentum_score, 3),
+                    "activity": round(activity_score, 3),
+                },
+                "industry": "",
+                "theme": "",
+                "reason": f"成交额{turnover / 1e8:.2f}亿 · 涨幅{pct:+.2f}%",
+                "info": {
+                    "name": str(row.get("name") or ""),
+                    "is_st": "ST" in str(row.get("name") or "").upper(),
+                    "price": float(row.get("price") or 0),
+                },
+            }
+        )
+
+    out.sort(key=lambda x: x["score"], reverse=True)
+    print(f"[alphasift_runner] fallback_screen 产出 {len(out)} 只候选（纯规则）")
+    return out
