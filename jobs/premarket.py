@@ -31,7 +31,7 @@ def main() -> None:
     # 2. 主题解析（写 state + data/theme_resolution.json）
     resolution = theme_resolver.resolve_themes(config_loader.theme_mapping())
     state["theme_resolution"] = resolution
-    _dump_resolution(resolution)
+    _dump_resolution(resolution, repo, token)
     active_themes = [t for t, v in resolution.items() if (v or {}).get("codes")]
     print(f"[premarket] 活跃主题：{active_themes or '无'}")
 
@@ -63,12 +63,52 @@ def main() -> None:
     print(f"[premarket] state saved, sha={new_sha[:8]}")
 
 
-def _dump_resolution(resolution: dict) -> None:
+def _dump_resolution(resolution: dict, repo: str, token: str) -> None:
+    """写本地文件并提交到仓库（Actions 结束后本地文件会丢，必须落库）。"""
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     path = os.path.join(OUTPUT_DIR, "theme_resolution.json")
+    payload = json.dumps(resolution, ensure_ascii=False, indent=2)
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump(resolution, fh, ensure_ascii=False, indent=2)
-    print(f"[premarket] theme_resolution 写入 {path}")
+        fh.write(payload)
+    print(f"[premarket] theme_resolution 写入本地 {path}")
+    _commit_file(repo, token, "data/theme_resolution.json", payload,
+                 "chore(premarket): update theme_resolution.json")
+
+    # 板块列表缓存同样要落库，否则下次所有实时源失败时无兜底可用
+    cache_path = theme_resolver.CACHE_PATH
+    if os.path.exists(cache_path):
+        with open(cache_path, "r", encoding="utf-8") as fh:
+            cache_payload = fh.read()
+        _commit_file(repo, token, "data/theme_boards_cache.json", cache_payload,
+                     "chore(premarket): update theme_boards_cache.json")
+
+
+def _commit_file(repo: str, token: str, path: str, payload: str, message: str) -> None:
+    import base64
+
+    import requests
+
+    api = f"https://api.github.com/repos/{repo}/contents/{path}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    body = {
+        "message": message,
+        "content": base64.b64encode(payload.encode("utf-8")).decode("ascii"),
+    }
+    try:
+        cur = requests.get(api, headers=headers, timeout=20)
+        if cur.status_code == 200:
+            body["sha"] = cur.json()["sha"]
+        resp = requests.put(api, headers=headers, json=body, timeout=30)
+        if resp.status_code in (200, 201):
+            print(f"[premarket] {path} 已提交")
+        else:
+            print(f"[premarket] WARN {path} 提交失败 http={resp.status_code}")
+    except Exception as exc:  # noqa: BLE001 - 非关键路径，不阻塞主流程
+        print(f"[premarket] WARN {path} 提交异常：{exc}")
 
 
 if __name__ == "__main__":

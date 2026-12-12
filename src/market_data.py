@@ -57,19 +57,50 @@ def _try_easy_stock(path: str):
     return None
 
 
-def get_board_constituents(board_code: str) -> list[str]:
-    """东财概念板块成分股代码列表。"""
-    if not board_code:
-        return []
-    try:
-        df = _retry(lambda: _ak().stock_board_concept_cons_em(symbol=board_code), label=f"板块{board_code}成分股")
-    except Exception as exc:  # noqa: BLE001
-        print(f"[market_data] 板块 {board_code} 成分股拉取失败：{exc}")
+def get_board_constituents(board_code: str, board_name: str | None = None) -> list[str]:
+    """板块成分股代码列表。
+
+    东财接口吃 BK 开头的板块代码；同花顺降级后 code 是 6 位数字，
+    必须走同花顺接口（按板块名称查）。故此处按 code 形态自动选源。
+    """
+    if not board_code and not board_name:
         return []
 
+    ak = _ak()
+    is_eastmoney = str(board_code).upper().startswith("BK")
+
+    if is_eastmoney:
+        try:
+            df = _retry(
+                lambda: ak.stock_board_concept_cons_em(symbol=board_code),
+                label=f"板块{board_code}成分股",
+            )
+            codes = _codes_from(df)
+            if codes:
+                return codes
+        except Exception as exc:  # noqa: BLE001
+            print(f"[market_data] 东财板块 {board_code} 成分股失败：{exc}")
+
+    if board_name:
+        try:
+            df = _retry(
+                lambda: ak.stock_board_concept_cons_ths(symbol=board_name),
+                attempts=2,
+                label=f"同花顺板块{board_name}成分股",
+            )
+            return _codes_from(df)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[market_data] 同花顺板块 {board_name} 成分股失败：{exc}")
+
+    return []
+
+
+def _codes_from(df) -> list[str]:
+    if df is None or getattr(df, "empty", True):
+        return []
     codes: list[str] = []
     for _, row in df.iterrows():
-        code = str(row.get("代码") or row.get("symbol") or "").strip()
+        code = str(row.get("代码") or row.get("code") or row.get("symbol") or "").strip()
         if code:
             codes.append(code)
     return codes

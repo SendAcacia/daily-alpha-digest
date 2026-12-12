@@ -46,18 +46,26 @@ def main() -> None:
 
     # 3. 展开板块成分股，形成候选全集
     resolution = state.get("theme_resolution") or {}
-    board_codes: list[str] = []
+    board_pairs: list[tuple[str, str | None]] = []
     for conf in resolution.values():
-        board_codes.extend(conf.get("codes") or [])
+        board_names = conf.get("board_names") or {}
+        for code in conf.get("codes") or []:
+            board_pairs.append((code, board_names.get(code)))
     for theme in hot_themes:
-        board_codes.extend(theme.get("boards") or [])
-    board_codes = list(dict.fromkeys([c for c in board_codes if c]))
+        for code in theme.get("boards") or []:
+            board_pairs.append((code, theme.get("theme")))
 
+    seen: set[str] = set()
     universe: list[str] = []
-    for code in board_codes:
-        universe.extend(market_data.get_board_constituents(code))
+    for code, name in board_pairs:
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        codes = market_data.get_board_constituents(code, name)
+        print(f"[postmarket] 板块 {code}({name or '-'}) -> {len(codes)} 只成分股")
+        universe.extend(codes)
     universe = list(dict.fromkeys(universe))
-    print(f"[postmarket] 候选全集 {len(universe)} 只（板块 {len(board_codes)} 个）")
+    print(f"[postmarket] 候选全集 {len(universe)} 只（板块 {len(seen)} 个）")
 
     if not universe:
         print("[postmarket] 候选全集为空，终止（不推送空卡片）")

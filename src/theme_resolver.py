@@ -149,6 +149,7 @@ def resolve_themes(theme_mapping: dict) -> dict:
         codes: list[str] = []
         matched: dict[str, str] = {}
         scores: dict[str, float] = {}
+        board_names: dict[str, str] = {}
         warnings: list[str] = []
 
         for keyword in keywords:
@@ -162,6 +163,7 @@ def resolve_themes(theme_mapping: dict) -> dict:
             if best_board is not None and best_score >= MATCH_THRESHOLD:
                 matched[keyword] = best_board["code"]
                 scores[keyword] = round(best_score, 4)
+                board_names[best_board["code"]] = best_board["name"]
                 if best_board["code"] not in codes:
                     codes.append(best_board["code"])
                 print(
@@ -176,6 +178,7 @@ def resolve_themes(theme_mapping: dict) -> dict:
             "codes": codes,
             "matched_keywords": matched,
             "match_scores": scores,
+            "board_names": board_names,
             "resolved_at": resolved_at,
             "warnings": warnings,
         }
