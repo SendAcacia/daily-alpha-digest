@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,20 @@ def _ak():
     return ak
 
 
+def _retry(fn, *, attempts: int = 3, label: str = ""):
+    """东财 push2 在海外 IP 常返回 502，统一做退避重试。"""
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            print(f"[market_data] {label} 第 {attempt + 1} 次失败：{exc.__class__.__name__}")
+            if attempt < attempts - 1:
+                time.sleep(2 ** attempt)
+    raise last  # type: ignore[misc]
+
+
 def _try_easy_stock(path: str):
     """读 easy-stock 本地 API，不可达返回 None。"""
     import requests
@@ -47,7 +62,7 @@ def get_board_constituents(board_code: str) -> list[str]:
     if not board_code:
         return []
     try:
-        df = _ak().stock_board_concept_cons_em(symbol=board_code)
+        df = _retry(lambda: _ak().stock_board_concept_cons_em(symbol=board_code), label=f"板块{board_code}成分股")
     except Exception as exc:  # noqa: BLE001
         print(f"[market_data] 板块 {board_code} 成分股拉取失败：{exc}")
         return []
@@ -67,7 +82,7 @@ def get_realtime_quotes(symbols: list[str]) -> pd.DataFrame:
         return pd.DataFrame(columns=QUOTE_COLUMNS)
 
     try:
-        df = _ak().stock_zh_a_spot_em()
+        df = _retry(lambda: _ak().stock_zh_a_spot_em(), label="实时行情快照")
     except Exception as exc:  # noqa: BLE001
         print(f"[market_data] 实时行情拉取失败：{exc}")
         return pd.DataFrame(columns=QUOTE_COLUMNS)
@@ -103,7 +118,7 @@ def get_limit_up_ladder() -> dict:
 
     today = datetime.now(TZ).strftime("%Y%m%d")
     try:
-        df = _ak().stock_zt_pool_em(date=today)
+        df = _retry(lambda: _ak().stock_zt_pool_em(date=today), label="涨停池")
     except Exception as exc:  # noqa: BLE001
         print(f"[market_data] 涨停池拉取失败：{exc}")
         return {"boards": {}}
@@ -137,7 +152,7 @@ def get_theme_heat_3d(days: int = 3) -> pd.DataFrame:
     end = datetime.now(TZ)
     start = end - timedelta(days=days * 3 + 10)
     try:
-        names = ak.stock_board_concept_name_em()
+        names = _retry(lambda: ak.stock_board_concept_name_em(), label="概念板块列表")
     except Exception as exc:  # noqa: BLE001
         print(f"[market_data] 概念板块列表拉取失败：{exc}")
         return pd.DataFrame(
@@ -146,7 +161,7 @@ def get_theme_heat_3d(days: int = 3) -> pd.DataFrame:
 
     ladder_map = get_limit_up_ladder().get("boards") or {}
     rows = []
-    for _, row in names.head(80).iterrows():  # 限流：只算前 80 个概念
+    for _, row in names.head(30).iterrows():  # 限流：只算前 30 个概念，避免 80 次串行请求被踢
         code = str(row.get("板块代码") or "").strip()
         name = str(row.get("板块名称") or "").strip()
         if not code or not name:
@@ -188,7 +203,7 @@ def get_theme_heat_3d(days: int = 3) -> pd.DataFrame:
 def get_listing_date(symbol: str) -> str | None:
     """个股上市日期（YYYY-MM-DD）。"""
     try:
-        df = _ak().stock_individual_info_em(symbol=symbol)
+        df = _retry(lambda: _ak().stock_individual_info_em(symbol=symbol), attempts=2, label=f"{symbol}上市信息")
     except Exception as exc:  # noqa: BLE001
         print(f"[market_data] {symbol} 上市信息拉取失败：{exc}")
         return None
@@ -208,7 +223,7 @@ def get_financial_snapshot(symbol: str) -> dict:
     snap: dict = {}
 
     try:
-        df = ak.stock_financial_abstract(symbol=symbol)
+        df = _retry(lambda: ak.stock_financial_abstract(symbol=symbol), attempts=2, label=f"{symbol}财务摘要")
         if df is not None and not df.empty:
             snap.update(_extract_financial(df))
     except Exception as exc:  # noqa: BLE001

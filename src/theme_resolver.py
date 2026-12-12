@@ -8,24 +8,28 @@
 from __future__ import annotations
 
 import difflib
+import json
+import os
+import time
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Shanghai")
 MATCH_THRESHOLD = 0.6
+CACHE_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data",
+    "theme_boards_cache.json",
+)
 
 
 def _now_iso() -> str:
     return datetime.now(TZ).isoformat(timespec="seconds")
 
 
-def _fetch_concept_boards() -> list[dict[str, str]]:
-    """拉东财概念板块全量列表，返回 [{"code": "BK0437", "name": "食品饮料"}]。
-
-    单独抽成函数，便于测试替换（不依赖网络 / akshare 可用性）。
-    """
-    import akshare as ak  # 延迟导入：本地无 akshare 时也能跑纯逻辑测试
+def _fetch_from_eastmoney() -> list[dict[str, str]]:
+    import akshare as ak
 
     df = ak.stock_board_concept_name_em()
     out: list[dict[str, str]] = []
@@ -35,6 +39,82 @@ def _fetch_concept_boards() -> list[dict[str, str]]:
         if code and name:
             out.append({"code": code, "name": name})
     return out
+
+
+def _fetch_from_ths() -> list[dict[str, str]]:
+    """备源：同花顺概念板块。东财 push2 在海外 IP 常 502。"""
+    import akshare as ak
+
+    df = ak.stock_board_concept_name_ths()
+    out: list[dict[str, str]] = []
+    for _, row in df.iterrows():
+        code = str(row.get("code") or row.get("板块代码") or "").strip()
+        name = str(row.get("name") or row.get("板块名称") or "").strip()
+        if code and name:
+            out.append({"code": code, "name": name})
+    return out
+
+
+def _load_board_cache() -> list[dict[str, str]]:
+    try:
+        with open(CACHE_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        boards = data.get("boards") or []
+        return [b for b in boards if b.get("code") and b.get("name")]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _save_board_cache(boards: list[dict[str, str]]) -> None:
+    try:
+        os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
+        with open(CACHE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(
+                {"updated_at": _now_iso(), "boards": boards}, fh, ensure_ascii=False, indent=2
+            )
+        print(f"[theme_resolver] 板块列表缓存已更新（{len(boards)} 个）")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[theme_resolver] 板块列表缓存写入失败：{exc}")
+
+
+def _fetch_concept_boards() -> list[dict[str, str]]:
+    """拉东财概念板块全量列表，失败时多源重试并回退缓存。
+
+    顺序：东财(3 次退避) -> 同花顺(2 次) -> data/theme_boards_cache.json
+    全部失败才抛异常。
+    """
+    errors: list[str] = []
+
+    for attempt in range(3):
+        try:
+            boards = _fetch_from_eastmoney()
+            if boards:
+                _save_board_cache(boards)
+                return boards
+            errors.append(f"东财返回空列表（第 {attempt + 1} 次）")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"东财失败：{exc.__class__.__name__}: {exc}")
+            print(f"[theme_resolver] 东财第 {attempt + 1} 次失败：{exc.__class__.__name__}")
+            time.sleep(2 ** attempt)
+
+    for attempt in range(2):
+        try:
+            boards = _fetch_from_ths()
+            if boards:
+                _save_board_cache(boards)
+                return boards
+            errors.append(f"同花顺返回空列表（第 {attempt + 1} 次）")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"同花顺失败：{exc.__class__.__name__}: {exc}")
+            print(f"[theme_resolver] 同花顺第 {attempt + 1} 次失败：{exc.__class__.__name__}")
+            time.sleep(2)
+
+    cached = _load_board_cache()
+    if cached:
+        print(f"[theme_resolver] WARN 实时源全部失败，回退本地缓存（{len(cached)} 个板块）")
+        return cached
+
+    raise RuntimeError("板块列表拉取失败且无缓存兜底：" + " | ".join(errors[-4:]))
 
 
 def _match_score(keyword: str, board_name: str) -> float:
