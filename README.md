@@ -108,7 +108,14 @@ Body 固定：`{"ref": "main"}`
 
 ### 6.2 DSA 没有可直接调用的资讯 API
 
-DSA 是「LLM 驱动的个股/大盘分析系统」，没有 `fetch_news()` 这类入口。`src/dsa_client.py` 按三级降级：import DSA 探测 `fetch_news`/`get_news`/`fetch_overnight_news`/`collect_news` → akshare 财联社快讯 → akshare 东财快讯。影响分级同理：有 `OPENAI_API_KEY` 时调 LLM 复核，否则按关键词规则分级。
+DSA 是「LLM 驱动的个股/大盘分析系统」，没有 `fetch_news()` 这类入口。而且**它无法通过 `pip install git+` 安装**——上游 `pyproject.toml` 缺少 `name` 字段，pip 直接拒绝：
+
+```
+Discarding git+...daily_stock_analysis.git: has inconsistent name:
+expected 'daily-stock-analysis', but metadata has 'unknown'
+```
+
+`requirements.txt` 已移除该依赖。`src/dsa_client.py` 按三级降级：import DSA 探测 `fetch_news`/`get_news`/`fetch_overnight_news`/`collect_news` → akshare 财联社快讯 → akshare 东财快讯。影响分级同理：有 `OPENAI_API_KEY` 时调 LLM 复核，否则按关键词规则分级。
 
 ### 6.3 飞书签名校验（规格未覆盖）
 

@@ -6,4 +6,8 @@ pyyaml
 pydantic
 tenacity
 alphasift
-daily-stock-analysis @ git+https://github.com/ZhuLinsen/daily_stock_analysis.git
+# 注意：daily-stock-analysis 无法通过 git+ 安装
+#   上游 pyproject.toml 缺少 name 字段，pip 报
+#   "has inconsistent name: expected 'daily-stock-analysis', but metadata has 'unknown'"
+# src/dsa_client.py 已实现「import 失败自动降级 akshare 财联社/东财快讯」，
+# 因此这里不安装 DSA，资讯链路仍可正常产出。
