@@ -1,0 +1,23 @@
+hard_exclude:
+  st_status: true                    # 已 ST/*ST 直接排除
+  delisting_financial:
+    main_board_revenue_threshold: 3.0e8      # 主板 3 亿元
+    star_chinext_revenue_threshold: 1.0e8    # 科创/创业板 1 亿元
+    audit_opinion_blacklist: [无法表示意见, 否定意见]
+  regulatory:
+    csrc_investigation_months: 6
+    public_censure_active: true
+  new_stock:
+    min_listed_trading_days: 60      # 上市不满 60 个交易日不进入正式候选池
+
+soft_penalty:
+  negative_deducted_profit_but_revenue_ok: -15   # 评分扣分
+  inquiry_letter_unresolved_12m: -10
+  major_shareholder_reduction_3m_over_2pct: -8
+  # 1-4 月年报季额外规则（动态升级为硬排除，由 risk_filter 处理）
+  earnings_forecast_continue_loss_and_q3_revenue_below_2e8: "hard_exclude"
+
+liquidity:
+  min_avg_turnover_20d: 5.0e7        # 20 日均成交额下限 5000 万
+  min_price: 2.0
+  max_price: 300.0

@@ -1,0 +1,14 @@
+# 主题 -> 关键词映射（人工维护，新增主题只需在此追加，不改代码）
+# priority 仅用于盘前资讯筛选排序和盘后卡片标题展示，不参与 alphasift 评分。
+
+消费:
+  keywords: [食品饮料, 宠物, 医美, 零售, 白酒, 预制菜, 免税, 新消费]
+  priority: high
+
+科技:
+  keywords: [半导体, 消费电子, AI算力, 机器人, 低空经济]
+  priority: high
+
+医药:
+  keywords: [创新药, 医疗器械, 中药]
+  priority: medium

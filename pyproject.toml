@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daily-alpha-digest"
+version = "0.1.0"
+description = "盘前/盘中/盘后飞书推送编排层"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31",
+    "PyYAML>=6.0",
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+data = ["akshare>=1.14", "tenacity>=8.2", "PyGithub>=2.1", "pydantic>=2.5"]
+dev = ["pytest>=7.4", "pytest-cov>=4.1"]
+
+[tool.setuptools]
+packages = ["src", "jobs"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

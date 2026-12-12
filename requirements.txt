@@ -1,0 +1,9 @@
+akshare
+pandas
+requests
+PyGithub
+pyyaml
+pydantic
+tenacity
+alphasift
+daily-stock-analysis @ git+https://github.com/ZhuLinsen/daily_stock_analysis.git

@@ -1,0 +1,19 @@
+timezone: Asia/Shanghai
+
+premarket:
+  dispatch_time: "08:30"
+
+intraday:
+  windows: ["09:35-11:25", "13:05-14:55"]
+  slot_minutes: 15
+  max_pushes_per_symbol_per_day: 2
+  cooldown_minutes: 60
+
+postmarket:
+  dispatch_time: "15:45"
+  top_n_card: 5
+  top_n_candidate_pool: 30
+
+feishu:
+  max_payload_bytes: 18000           # 留 2KB 余量
+  quiet_minutes: [0, 30]             # 避开整点/半点
